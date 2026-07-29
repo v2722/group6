@@ -302,10 +302,3 @@ Dashboard
 - The study heatmap updates after every completed study session.
 
 ---
-
-
-
-📌 A **timeline / roadmap version**  
-📌 A **team‑based task breakdown**  
-
-Just tell me the format you prefer.
