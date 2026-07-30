@@ -99,14 +99,14 @@ function playChime() {
     gain.connect(audioCtx.destination);
     osc.start();
     osc.stop(audioCtx.currentTime + 0.8);
-  } catch (e) {}
+  } catch (e) { }
 }
 
 function setAmbientSound(type) {
   state.timer.ambient = type;
   save();
   if (ambientSource) {
-    try { ambientSource.stop(); } catch (e) {}
+    try { ambientSource.stop(); } catch (e) { }
     ambientSource = null;
   }
   if (type === 'off') return;
@@ -148,7 +148,7 @@ function setAmbientSound(type) {
     ambientGain.connect(audioCtx.destination);
 
     ambientSource.start();
-  } catch (e) {}
+  } catch (e) { }
 }
 
 /* ===== CANVAS CONFETTI ENGINE ===== */
@@ -350,8 +350,8 @@ function timerCard(expanded = false) {
   const presets = state.timer.mode === 'work'
     ? [{ sec: 600, label: '10 min' }, { sec: 1500, label: '25 min' }, { sec: 3000, label: '50 min' }]
     : state.timer.mode === 'shortBreak'
-    ? [{ sec: 300, label: '5 min' }, { sec: 600, label: '10 min' }]
-    : [{ sec: 900, label: '15 min' }, { sec: 1800, label: '30 min' }];
+      ? [{ sec: 300, label: '5 min' }, { sec: 600, label: '10 min' }]
+      : [{ sec: 900, label: '15 min' }, { sec: 1800, label: '30 min' }];
 
   const activeGoal = state.timer.targetGoalId ? state.goals.find(g => g.id === state.timer.targetGoalId) : null;
 
@@ -507,9 +507,9 @@ function dashboard() {
         </div>
         <div class="health">
           ${state.subjects.map(s => {
-            const currentHealth = calculateSubjectHealth(s);
-            const cat = getSubjectHealthCategory(currentHealth);
-            return `<div>
+    const currentHealth = calculateSubjectHealth(s);
+    const cat = getSubjectHealthCategory(currentHealth);
+    return `<div>
               <div class="health-top">
                 <span>${escapeHtml(s.name)}</span>
                 <div>
@@ -520,7 +520,7 @@ function dashboard() {
               ${progress(currentHealth, healthColor(currentHealth))}
               ${currentHealth < 50 ? `<div style="margin-top:6px;text-align:right"><button class="quick-revive-btn" data-revive-subject="${s.id}">⚡ Quick Revive (Focus Now)</button></div>` : ''}
             </div>`;
-          }).join('')}
+  }).join('')}
         </div>
       </div>
 
@@ -531,13 +531,13 @@ function dashboard() {
         </div>
         <div class="badges">
           ${ALL_BADGES.map(b => {
-            const unlocked = state.unlockedBadges.includes(b.id);
-            return `<div class="badge ${unlocked ? '' : 'locked'}" title="${escapeHtml(b.desc)}">
+    const unlocked = state.unlockedBadges.includes(b.id);
+    return `<div class="badge ${unlocked ? '' : 'locked'}" title="${escapeHtml(b.desc)}">
               <b>${b.icon}</b>
               <small>${escapeHtml(b.title)}</small>
               <span class="badge-desc">${escapeHtml(b.desc)}</span>
             </div>`;
-          }).join('')}
+  }).join('')}
         </div>
       </div>
     </div>
@@ -552,11 +552,11 @@ function subjects() {
   </div>
   <div class="card">
     ${state.subjects.map(s => {
-      const minutes = state.sessions.filter(x => x.subjectId === s.id).reduce((n, x) => n + x.duration, 0);
-      const pending = state.goals.filter(g => g.subjectId === s.id && !g.done).length;
-      const currentHealth = calculateSubjectHealth(s);
-      const cat = getSubjectHealthCategory(currentHealth);
-      return `<div class="subject-row">
+    const minutes = state.sessions.filter(x => x.subjectId === s.id).reduce((n, x) => n + x.duration, 0);
+    const pending = state.goals.filter(g => g.subjectId === s.id && !g.done).length;
+    const currentHealth = calculateSubjectHealth(s);
+    const cat = getSubjectHealthCategory(currentHealth);
+    return `<div class="subject-row">
         <div class="subject-dot" style="background:${s.color || healthColor(currentHealth)}">${escapeHtml(s.icon || '📚')}</div>
         <div style="flex:1">
           <div class="row-title">${escapeHtml(s.name)}</div>
@@ -567,7 +567,7 @@ function subjects() {
         <button class="icon-btn" title="Edit subject" data-edit-subject="${s.id}">✎</button>
         <button class="danger" data-delete-subject="${s.id}">Delete</button>
       </div>`;
-    }).join('') || '<p class="empty">No subjects added. Add your first subject to start tracking.</p>'}
+  }).join('') || '<p class="empty">No subjects added. Add your first subject to start tracking.</p>'}
   </div>`;
 }
 
@@ -690,13 +690,13 @@ function insights() {
       <div class="section-title"><h2>Subject Balance</h2><span class="row-sub">Time distribution</span></div>
       <div class="health">
         ${state.subjects.map(s => {
-          const n = state.sessions.filter(x => x.subjectId === s.id).reduce((sum, x) => sum + x.duration, 0);
-          const percent = totalMinutes() ? Math.round(n / totalMinutes() * 100) : 0;
-          return `<div>
+    const n = state.sessions.filter(x => x.subjectId === s.id).reduce((sum, x) => sum + x.duration, 0);
+    const percent = totalMinutes() ? Math.round(n / totalMinutes() * 100) : 0;
+    return `<div>
             <div class="health-top"><span>${escapeHtml(s.name)}</span><span>${mins(n)} (${percent}%)</span></div>
             ${progress(percent, s.color || 'var(--purple)')}
           </div>`;
-        }).join('')}
+  }).join('')}
       </div>
     </div>
   </section>`;
@@ -972,7 +972,7 @@ function bind() {
   });
 
   document.querySelectorAll('[data-revive-subject]').forEach(el => el.onclick = () => {
-    const subId = Number(el.dataset.revive-subject);
+    const subId = Number(el.dataset.revive - subject);
     state.timer.subjectId = subId;
     page = 'timer'; save(); render(); toast(`Timer ready to revive subject!`);
   });
