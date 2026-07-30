@@ -35,6 +35,18 @@ let page = 'dashboard';
 let ticker;
 let focusMode = false;
 const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+function updateTimerDisplay() {
+  const t = state.timer.remaining;
+  const time = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  const percent = Math.round((1 - t / state.timer.duration) * 100);
+  const dashArray = 283;
+  const dashOffset = dashArray - (dashArray * percent) / 100;
+  document.querySelectorAll('.timer-time').forEach(el => { el.textContent = time; });
+  const ring = document.querySelector('.ring-progress');
+  if (ring) ring.setAttribute('stroke-dashoffset', dashOffset);
+  const stateEl = document.querySelector('.timer-state');
+  if (stateEl) stateEl.textContent = state.timer.running ? `${percent}% complete` : 'Paused';
+}
 const subject = id => state.subjects.find(s => s.id === Number(id));
 const mins = n => `${Math.floor(n / 60)}h${n % 60 ? ` ${n % 60}m` : ''}`;
 const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
@@ -71,8 +83,42 @@ function timerCard(expanded = false) {
   const time = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
   const percent = Math.round((1 - t / state.timer.duration) * 100);
   const durationMinutes = Math.ceil(state.timer.duration / 60);
-  return `<h2>Focus timer</h2><select id="timer-subject" aria-label="Study subject">${state.subjects.map(s => `<option value="${s.id}" ${s.id === state.timer.subjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select><div class="timer-time">${time}</div><small>${state.timer.running ? `${percent}% of this focus block complete` : 'Pick a duration, then begin your focus block.'}</small>${expanded ? `<div class="timer-presets"><button data-preset="1500">25 min</button><button data-preset="3000">50 min</button><button data-preset="600">10 min</button></div>` : ''}<div class="timer-controls"><button data-timer="${state.timer.running ? 'pause' : 'start'}">${state.timer.running ? 'Pause' : 'Start'}</button><button class="alt" data-timer="reset">Reset</button><button class="alt complete-btn" data-timer="complete">Complete ${durationMinutes} min</button></div><p class="timer-help">Completing records the entire selected focus block in today’s study history.</p>`;
-}
+  const dashArray = 283;
+  const dashOffset = dashArray - (dashArray * percent) / 100;
+  const presets = [
+    { sec: 600, label: '10 min' },
+    { sec: 1500, label: '25 min' },
+    { sec: 3000, label: '50 min' }
+  ];
+  const compact = !expanded ? `
+    <select id="timer-subject" aria-label="Study subject">${state.subjects.map(s => `<option value="${s.id}" ${s.id === state.timer.subjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select>
+    <div class="timer-time">${time}</div>
+    <small>${state.timer.running ? `${percent}% complete` : 'Pick a duration, then begin.'}</small>
+    <div class="timer-controls">
+      <button data-timer="${state.timer.running ? 'pause' : 'start'}">${state.timer.running ? 'Pause' : 'Start'}</button>
+      <button class="alt" data-timer="reset">Reset</button>
+    </div>` : `
+    <div class="timer-subject-row">
+      <label>Study subject</label>
+      <select id="timer-subject" aria-label="Study subject">${state.subjects.map(s => `<option value="${s.id}" ${s.id === state.timer.subjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select>
+    </div>
+    <div class="timer-display">
+      <svg viewBox="0 0 100 100" class="timer-ring">
+        <circle cx="50" cy="50" r="45" class="ring-bg"/>
+        <circle cx="50" cy="50" r="45" class="ring-progress" stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}"/>
+      </svg>
+      <div class="timer-time-inner">
+        <div class="timer-time">${time}</div>
+        <div class="timer-state">${state.timer.running ? `${percent}% complete` : state.timer.remaining === state.timer.duration ? 'Ready to focus' : 'Paused'}</div>
+      </div>
+    </div>
+    <div class="timer-presets">${presets.map(p => `<button class="preset-btn ${state.timer.duration === p.sec ? 'active' : ''}" data-preset="${p.sec}">${p.label}</button>`).join('')}</div>
+    <div class="timer-controls">
+      ${state.timer.running ? `<button class="primary-btn pause-btn" data-timer="pause">Pause</button>` : `<button class="primary-btn start-btn" data-timer="start">Start</button>`}
+      <button class="alt-btn" data-timer="reset">Reset</button>
+      <button class="complete-btn" data-timer="complete">✓ Done</button>
+    </div>
+    <p class="timer-help">Completing logs ${durationMinutes} min to today's history.</p>`; return compact; }
 function heatmap() {
   let cells = '';
   for (let i = 83; i >= 0; i--) { const date = dateOffset(i), value = studied(date), level = value >= 90 ? 4 : value >= 50 ? 3 : value >= 25 ? 2 : value ? 1 : 0; cells += `<span class="l${level}" title="${date}: ${mins(value)}"></span>`; }
@@ -82,8 +128,9 @@ function dashboard() {
   const focused = studied(), percent = Math.min(100, Math.round(focused / state.dailyTarget * 100));
   const achieved = [totalMinutes() > 0, streak() >= 5, state.goals.length > 0 && state.goals.every(g => g.done)];
   const recent = [...state.sessions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
-  return `${pageHeader(`Good morning, ${escapeHtml(state.user.name.split(' ')[0])}.`)}
-  <section class="grid stats"><div class="card"><div class="stat-label">TODAY’S FOCUS</div><div class="stat-value">${mins(focused)}</div><div class="delta">of ${mins(state.dailyTarget)} daily target</div>${progress(percent)}</div><div class="card"><div class="stat-label">DAILY PROGRESS</div><div class="stat-value">${percent}%</div><div class="delta ${percent < 50 ? 'orange' : ''}">${Math.max(0, state.dailyTarget - focused)} min remaining</div><button class="mini-link" data-modal="settings">Edit target</button></div><div class="card"><div class="stat-label">CURRENT STREAK</div><div class="stat-value">🔥 ${streak()} days</div><div class="delta">Study today to keep it alive</div></div><div class="card"><div class="stat-label">DAILY HABITS</div><div class="stat-value">${state.sessions.filter(s => s.date === today() && s.note === 'Pomodoro').length}/${state.dailyPomodoroTarget} 🍅</div><div class="delta">${completedToday()}/${state.dailyCompletedGoalTarget} completed goals</div></div></section>
+  const greeting = (() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; })();
+  return `${pageHeader(`${greeting}, ${escapeHtml(state.user.name.split(' ')[0])}.`)}
+  <section class="grid stats"><div class="card"><div class="stat-label">TODAY’S FOCUS</div><div class="stat-value">${mins(focused)}</div><div class="delta">of ${mins(state.dailyTarget)} daily target</div>${progress(percent)}</div><div class="card"><div class="stat-label">DAILY PROGRESS</div><div class="stat-value">${percent}%</div><div class="delta ${percent < 50 ? 'orange' : ''}">${Math.max(0, state.dailyTarget - focused)} min remaining</div><button class="mini-link" data-modal="settings">Edit target</button></div><div class="card"><div class="stat-label">CURRENT STREAK</div><div class="stat-value">🔥 ${streak()} days</div><div class="delta">Study today to keep it alive</div></div></section>
   <section class="quick-actions"><button data-page="timer"><span>◷</span> Start a focus session</button><button data-modal="session"><span>＋</span> Log study time</button><button data-modal="goal"><span>✓</span> Add a study goal</button></section>
   <section class="grid two-col"><div class="grid"><div class="card"><div class="section-title"><h2>Today’s study goals</h2><button class="link-btn" data-page="goals">View all</button></div>${state.goals.filter(g => !g.done).slice(0, 3).map(g => goalRow(g)).join('') || '<p class="empty">All clear — your goals are complete.</p>'}</div><div class="card"><div class="section-title"><h2>Study activity</h2><span class="row-sub">Last 12 weeks</span></div><div class="heatmap">${heatmap()}</div><div class="legend">Less <i></i><i></i><i></i><i style="background:#278c61"></i> More</div></div><div class="card"><div class="section-title"><h2>Recent sessions</h2><button class="link-btn" data-page="history">View history</button></div>${recent.map(s => sessionRow(s)).join('')}</div></div><div class="grid"><div class="card timer">${timerCard()}</div><div class="card"><div class="section-title"><h2>Subject health</h2><button class="link-btn" data-page="subjects">Manage</button></div><div class="health">${state.subjects.map(s => `<div><div class="health-top"><span>${escapeHtml(s.name)}</span><span>${s.health}%</span></div>${progress(s.health, healthColor(s.health))}</div>`).join('')}</div></div><div class="card"><div class="section-title"><h2>Achievements</h2><span class="row-sub">${achieved.filter(Boolean).length}/3 unlocked</span></div><div class="badges"><div class="badge ${achieved[0] ? '' : 'locked'}"><b>🌱</b><small>First session</small></div><div class="badge ${achieved[1] ? '' : 'locked'}"><b>🔥</b><small>5-day streak</small></div><div class="badge ${achieved[2] ? '' : 'locked'}"><b>🏆</b><small>Goal crusher</small></div></div></div></div></section>`;
 }
@@ -94,7 +141,7 @@ function goals() {
   const active = state.goals.filter(g => !g.done), done = state.goals.filter(g => g.done);
   return `${pageHeader('Study goals', `${active.length} active · ${done.length} completed`)}<div class="page-head"><h2>Small steps, real momentum</h2><button class="primary" data-modal="goal">+ Add goal</button></div><div class="card"><div class="section-title"><h2>In progress</h2><span class="row-sub">${active.length} goals</span></div>${active.map(g => goalRow(g, true)).join('') || '<p class="empty">No active goals. Add something meaningful.</p>'}</div>${done.length ? `<div class="card completed-card"><div class="section-title"><h2>Completed</h2><span class="row-sub">${done.length} goals</span></div>${done.map(g => goalRow(g, true)).join('')}</div>` : ''}`;
 }
-function timerPage() { return `${pageHeader('Pomodoro timer', 'Protect your attention, one block at a time')}<div class="card timer timer-page">${timerCard(true)}</div><div class="card timer-tips"><h2>A focused session works best when…</h2><p>Choose one clear task, silence notifications, and take a deliberate break when the timer ends.</p><button class="link-btn" data-modal="session">Prefer manual logging? Add time here.</button></div>`; }
+function timerPage() { return `${pageHeader('Pomodoro timer', 'Protect your attention, one block at a time')}<div class="timer-layout"><div class="card timer-page-card">${timerCard(true)}</div><div class="timer-tips"><div class="tip"><span class="tip-icon">🎯</span><div><strong>Pick one task</strong><p class="tip-text">Choose a single clear goal before you start.</p></div></div><div class="tip"><span class="tip-icon">🔇</span><div><strong>Silence distractions</strong><p class="tip-text">Put your phone away and close extra tabs.</p></div></div><div class="tip"><span class="tip-icon">☕</span><div><strong>Take breaks</strong><p class="tip-text">Step away when the timer ends. Rest resets focus.</p></div></div></div></div>`; }
 function sessionRow(s, controls = false) {
   const sub = subject(s.subjectId);
   return `<div class="session-row"><div class="session-icon">◷</div><div><div class="row-title">${escapeHtml(sub?.name || 'Deleted subject')}</div><div class="row-sub">${new Date(s.date + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}${s.note ? ` · ${escapeHtml(s.note)}` : ''}</div></div><span class="tag green push">${mins(s.duration)}</span>${controls ? `<button class="danger" data-delete-session="${s.id}">Delete</button>` : ''}</div>`;
@@ -139,7 +186,7 @@ function bind() {
   document.querySelector('[data-export]')?.addEventListener('click', exportCsv);
   document.querySelector('#timer-subject')?.addEventListener('change', e => { state.timer.subjectId = Number(e.target.value); save(); });
   document.querySelectorAll('[data-preset]').forEach(el => el.onclick = () => { const seconds = Number(el.dataset.preset); state.timer = { ...state.timer, duration: seconds, remaining: seconds, running: false }; clearInterval(ticker); save(); render(); });
-  document.querySelectorAll('[data-timer]').forEach(el => el.onclick = () => { const action = el.dataset.timer; if (action === 'start') { state.timer.running = true; clearInterval(ticker); ticker = setInterval(() => { state.timer.remaining--; if (state.timer.remaining <= 0) finishTimer(); else { save(); render(); } }, 1000); } if (action === 'pause') { state.timer.running = false; clearInterval(ticker); save(); render(); } if (action === 'reset') { state.timer = { ...state.timer, remaining: state.timer.duration, running: false }; clearInterval(ticker); save(); render(); } if (action === 'complete') finishTimer(); });
+  document.querySelectorAll('[data-timer]').forEach(el => el.onclick = () => { const action = el.dataset.timer; if (action === 'start') { state.timer.running = true; clearInterval(ticker); ticker = setInterval(() => { state.timer.remaining--; if (state.timer.remaining <= 0) finishTimer(); else { save(); updateTimerDisplay(); } }, 1000); } if (action === 'pause') { state.timer.running = false; clearInterval(ticker); save(); render(); } if (action === 'reset') { state.timer = { ...state.timer, remaining: state.timer.duration, running: false }; clearInterval(ticker); save(); render(); } if (action === 'complete') finishTimer(); });
 }
 function updateHistory() { document.querySelector('#history-list').innerHTML = historyList(document.querySelector('#history-filter').value, document.querySelector('#history-date').value); bind(); }
 render();
