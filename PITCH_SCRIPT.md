@@ -38,9 +38,9 @@ Opening + live demo walkthrough + closing note for presenting FocusFlow.
 
 > "What you just saw is the whole loop: students *structure* their work with subjects and goals, *focus* with the timer, and *see progress* instantly. Most study apps just track minutes. FocusFlow closes the feedback loop — you feel your subject health rise, your streak grow, your heatmap fill up. That reinforcement is what keeps people coming back.
 >
-> It's a fully working MVP — secure auth, per-user MySQL data, no external dependencies. What's next: a true Pomodoro break cycle, date-based health decay, and a mobile experience.
+> It's a fully working MVP — secure auth, per-user MySQL data, no external dependencies. What's next: a true Pomodoro break cycle, date-based health decay, etc.
 >
-> And a quick reflection, because I think it matters. When we set out, we asked ourselves: what would a tool that actually *helps* a student focus look like? The answer we came to was a feedback loop — structure, focus, and visible progress all in one place.
+> And a quick reflectioninto this: When we set out, we asked ourselves: what would a tool that actually *helps* a student focus look like? The answer we came to was a feedback loop — structure, focus, and visible progress all in one place.
 >
 > So… what did we ask for, and what did we get? We asked for an app that makes study habits feel tangible — and we got that. A live app where subjects have health, focus time is logged automatically, and momentum is visible in a heatmap. Where it matched our vision: the core loop works — organize, focus, see progress. Where it drifted: we learned that 'study tracker' is easy to build but 'study habit builder' is what people actually need — the habit layer is the harder, more interesting part.
 >
