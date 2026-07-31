@@ -1,0 +1,52 @@
+CREATE DATABASE IF NOT EXISTS focusflow;
+USE focusflow;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  daily_target INT NOT NULL DEFAULT 180,
+  daily_pomodoro_target INT NOT NULL DEFAULT 6,
+  daily_completed_goal_target INT NOT NULL DEFAULT 2,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS subjects (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  name VARCHAR(40) NOT NULL,
+  icon VARCHAR(8) NOT NULL DEFAULT '📚',
+  color VARCHAR(7) NOT NULL DEFAULT '#6651db',
+  health INT NOT NULL DEFAULT 50,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS goals (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  subject_id INT NOT NULL,
+  user_id INT NOT NULL,
+  title VARCHAR(80) NOT NULL,
+  description VARCHAR(120),
+  due_date DATE,
+  priority ENUM('High','Medium','Low') NOT NULL DEFAULT 'Medium',
+  estimated_minutes INT NOT NULL DEFAULT 25,
+  status ENUM('Pending','In progress','Completed') NOT NULL DEFAULT 'Pending',
+  done BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  subject_id INT NOT NULL,
+  user_id INT NOT NULL,
+  duration INT NOT NULL,
+  date DATE NOT NULL,
+  note VARCHAR(80),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);

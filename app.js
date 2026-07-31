@@ -1,40 +1,55 @@
-const KEY = 'focusflow-v2';
-const today = () => new Date().toISOString().slice(0, 10);
-const dateOffset = (days) => { const d = new Date(); d.setDate(d.getDate() - days); return d.toISOString().slice(0, 10); };
-const uid = () => Date.now() + Math.floor(Math.random() * 1000);
-const seed = {
-  user: { name: 'Alex Morgan', email: 'alex@focusflow.demo' },
-  dailyTarget: 180, dailyPomodoroTarget: 6, dailyCompletedGoalTarget: 2,
-  subjects: [
-    { id: 1, name: 'Mathematics', icon: '∑', color: '#6651db', health: 92 },
-    { id: 2, name: 'Physics', icon: '⚛', color: '#ff9b4a', health: 68 },
-    { id: 3, name: 'Chemistry', icon: '⚗', color: '#ed6b78', health: 38 }
-  ],
-  goals: [
-    { id: 1, subjectId: 1, title: 'Complete calculus problem set', description: 'Practice integration techniques', dueDate: today(), priority: 'High', estimatedMinutes: 50, status: 'In progress', done: false },
-    { id: 2, subjectId: 2, title: 'Review Newton’s laws', description: 'Read chapters 3–4', dueDate: today(), priority: 'Medium', estimatedMinutes: 25, status: 'Pending', done: false },
-    { id: 3, subjectId: 3, title: 'Revise organic reactions', description: 'Make reaction notes', dueDate: dateOffset(-1), priority: 'Low', estimatedMinutes: 30, status: 'Completed', done: true }
-  ],
-  sessions: [
-    { id: 1, subjectId: 1, duration: 50, date: today(), note: 'Calculus practice' },
-    { id: 2, subjectId: 2, duration: 25, date: today(), note: 'Pomodoro' },
-    { id: 3, subjectId: 1, duration: 45, date: dateOffset(1), note: 'Revision' },
-    { id: 4, subjectId: 3, duration: 25, date: dateOffset(2), note: 'Pomodoro' },
-    { id: 5, subjectId: 2, duration: 70, date: dateOffset(4), note: 'Lecture notes' }
-  ],
-  timer: { remaining: 1500, duration: 1500, running: false, subjectId: 1 }
-};
+const TIMER_KEY = 'focusflow-timer';
+const toDateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const today = () => toDateKey(new Date());
+const dateOffset = (days) => { const d = new Date(); d.setDate(d.getDate() - days); return toDateKey(d); };
 
-let state = JSON.parse(localStorage.getItem(KEY) || 'null') || structuredClone(seed);
-// Keep data created by earlier versions usable after the feature upgrade.
-state.dailyPomodoroTarget ??= 6;
-state.dailyCompletedGoalTarget ??= 2;
-state.subjects = state.subjects.map((s, index) => ({ icon: ['∑', '⚛', '⚗'][index] || '📚', color: ['#6651db', '#ff9b4a', '#ed6b78'][index] || '#6651db', ...s }));
-state.goals = state.goals.map(g => ({ priority: 'Medium', estimatedMinutes: 25, status: g.done ? 'Completed' : 'Pending', ...g }));
-let page = 'dashboard';
+function loadTimer() {
+  const saved = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null');
+  return saved || { remaining: 1500, duration: 1500, running: false, subjectId: null };
+}
+function saveTimer() { localStorage.setItem(TIMER_KEY, JSON.stringify(state.timer)); }
+
+let state = {
+  user: null,
+  dailyTarget: 180, dailyPomodoroTarget: 6, dailyCompletedGoalTarget: 2,
+  subjects: [], goals: [], sessions: [],
+  timer: loadTimer()
+};
+let page = 'loading';
+let authError = '';
 let ticker;
-let focusMode = false;
-const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+async function api(method, url, body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const res = await fetch(url, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const err = new Error(data.error || 'Request failed'); err.status = res.status; throw err; }
+  return data;
+}
+
+function applyBootstrap(data) {
+  state.user = { name: data.user.name, email: data.user.email };
+  state.dailyTarget = data.user.dailyTarget;
+  state.dailyPomodoroTarget = data.user.dailyPomodoroTarget;
+  state.dailyCompletedGoalTarget = data.user.dailyCompletedGoalTarget;
+  state.subjects = data.subjects;
+  state.goals = data.goals;
+  state.sessions = data.sessions;
+  if (!state.subjects.some(s => s.id === state.timer.subjectId)) state.timer.subjectId = state.subjects[0]?.id ?? null;
+}
+async function loadBootstrapAndRender(message) {
+  const data = await api('GET', '/api/bootstrap');
+  applyBootstrap(data);
+  page = 'dashboard';
+  render();
+  if (message) toast(message);
+}
+async function boot() {
+  try { await loadBootstrapAndRender(); }
+  catch { page = 'landing'; render(); }
+}
+
 function updateTimerDisplay() {
   const t = state.timer.remaining;
   const time = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
@@ -52,7 +67,6 @@ const mins = n => `${Math.floor(n / 60)}h${n % 60 ? ` ${n % 60}m` : ''}`;
 const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 const studied = (date = today()) => state.sessions.filter(s => s.date === date).reduce((sum, s) => sum + Number(s.duration), 0);
 const totalMinutes = () => state.sessions.reduce((sum, s) => sum + Number(s.duration), 0);
-const completedToday = () => state.goals.filter(g => g.done && g.dueDate === today()).length;
 function streak() {
   let count = 0, day = new Date();
   while (studied(day.toISOString().slice(0, 10)) > 0) { count++; day.setDate(day.getDate() - 1); }
@@ -65,7 +79,7 @@ function toast(message) {
 }
 function nav() {
   const links = [['dashboard', '⌂', 'Dashboard'], ['subjects', '◫', 'Subjects'], ['goals', '✓', 'Study goals'], ['timer', '◷', 'Pomodoro'], ['history', '≡', 'Study history'], ['insights', '⌁', 'Insights']];
-  return `<aside class="sidebar"><div class="brand"><i>F</i>FocusFlow</div><nav class="nav">${links.map(([id, icon, label]) => `<button class="${page === id ? 'active' : ''}" data-page="${id}"><span>${icon}</span>${label}</button>`).join('')}</nav><div class="side-bottom"><button data-modal="settings">⚙ Settings</button><br>Study with intention</div></aside>`;
+  return `<aside class="sidebar"><div class="brand"><i>F</i>FocusFlow</div><nav class="nav">${links.map(([id, icon, label]) => `<button class="${page === id ? 'active' : ''}" data-page="${id}"><span>${icon}</span>${label}</button>`).join('')}</nav><div class="side-bottom"><button data-modal="settings">⚙ Settings</button><button data-action="logout">⎋ Logout</button><br>Study with intention</div></aside>`;
 }
 function pageHeader(title, subtitle = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })) {
   return `<header class="top"><div><p class="eyebrow">${subtitle}</p><h1>${title}</h1></div><div class="avatar" title="${escapeHtml(state.user.email)}">${state.user.name.split(' ').map(x => x[0]).join('').slice(0, 2)}</div></header>`;
@@ -158,35 +172,168 @@ function insights() {
   const fav = state.subjects.map(s => ({ ...s, minutes: state.sessions.filter(x => x.subjectId === s.id).reduce((sum, x) => sum + x.duration, 0) })).sort((a, b) => b.minutes - a.minutes)[0];
   return `${pageHeader('Your insights', 'A clear view of your study rhythm')}<section class="grid stats"><div class="card"><div class="stat-label">TOTAL FOCUS TIME</div><div class="stat-value">${mins(totalMinutes())}</div><div class="delta">Across ${state.sessions.length} sessions</div></div><div class="card"><div class="stat-label">THIS WEEK</div><div class="stat-value">${mins(days.reduce((sum, d) => sum + studied(d), 0))}</div><div class="delta">Last 7 days</div></div><div class="card"><div class="stat-label">FAVORITE SUBJECT</div><div class="stat-value">${escapeHtml(fav?.name || '—')}</div><div class="delta">${mins(fav?.minutes || 0)} logged</div></div><div class="card"><div class="stat-label">CONSISTENCY</div><div class="stat-value">${days.filter(d => studied(d)).length}/7</div><div class="delta">Days studied this week</div></div></section><section class="grid two-col"><div class="card"><div class="section-title"><h2>Last 7 days</h2><span class="row-sub">Minutes focused</span></div><div class="week-chart">${days.map(d => `<div><span style="height:${Math.max(7, Math.round(studied(d) / max * 150))}px" title="${d}: ${mins(studied(d))}"></span><small>${new Date(d + 'T12:00').toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 1)}</small></div>`).join('')}</div></div><div class="card"><div class="section-title"><h2>Subject balance</h2><span class="row-sub">All time</span></div><div class="health">${state.subjects.map(s => { const n = state.sessions.filter(x => x.subjectId === s.id).reduce((sum, x) => sum + x.duration, 0); return `<div><div class="health-top"><span>${escapeHtml(s.name)}</span><span>${mins(n)}</span></div>${progress(totalMinutes() ? n / totalMinutes() * 100 : 0, healthColor(s.health))}</div>`; }).join('')}</div></div></section>`;
 }
-function render() { document.querySelector('#app').innerHTML = `<div class="shell">${nav()}<main class="main">${({ dashboard, subjects, goals, timer: timerPage, history, insights }[page])()}</main></div>`; bind(); }
+function loadingPage() { return `<div class="auth-shell"><div class="card auth-card"><div class="brand"><i>F</i>FocusFlow</div><p class="auth-tagline">Loading…</p></div></div>`; }
+function landingPage() {
+  return `<div class="auth-shell"><div class="card auth-card">
+    <div class="brand"><i>F</i>FocusFlow</div>
+    <p class="auth-tagline">Stay consistent. Study smarter.</p>
+    <div class="landing-actions"><button class="secondary" data-page="login">Login</button><button class="primary" data-page="register">Register</button></div>
+  </div></div>`;
+}
+function authPage(mode) {
+  const isLogin = mode === 'login';
+  return `<div class="auth-shell"><div class="card auth-card">
+    <div class="brand"><i>F</i>FocusFlow</div>
+    <h2>${isLogin ? 'Welcome back' : 'Create your account'}</h2>
+    ${authError ? `<p class="form-error">${escapeHtml(authError)}</p>` : ''}
+    <form id="auth-form" class="form-grid">
+      ${isLogin ? '' : `<label class="field full">Name<input name="name" required maxlength="100" placeholder="Alex Morgan" autofocus></label>`}
+      <label class="field full">Email<input name="email" type="email" required placeholder="you@example.com"${isLogin ? ' autofocus' : ''}></label>
+      <label class="field full">Password<input name="password" type="password" required minlength="6" placeholder="At least 6 characters"></label>
+      <div class="modal-actions field full" style="justify-content:center"><button class="primary" type="submit">${isLogin ? 'Login' : 'Create account'}</button></div>
+    </form>
+    <p class="auth-switch">${isLogin ? 'New to FocusFlow?' : 'Already have an account?'} <button data-page="${isLogin ? 'register' : 'login'}">${isLogin ? 'Register' : 'Login'}</button></p>
+    <p class="auth-switch"><button data-page="landing">← Back</button></p>
+  </div></div>`;
+}
+function render() {
+  const el = document.querySelector('#app');
+  if (page === 'loading') el.innerHTML = loadingPage();
+  else if (page === 'landing') el.innerHTML = landingPage();
+  else if (page === 'login' || page === 'register') el.innerHTML = authPage(page);
+  else el.innerHTML = `<div class="shell">${nav()}<main class="main">${({ dashboard, subjects, goals, timer: timerPage, history, insights }[page])()}</main></div>`;
+  bind();
+}
 function closeModal() { document.querySelector('.modal')?.remove(); }
 function modal(type, id) {
   const current = id ? (type === 'subject' ? subject(id) : state.goals.find(g => g.id === Number(id))) : null;
-  const body = type === 'subject' ? `<div class="modal-head"><h2>${current ? 'Edit subject' : 'Add subject'}</h2><button class="close" data-close>×</button></div><form id="subject-form" class="form-grid"><label class="field full">Subject name<input name="name" maxlength="40" required value="${escapeHtml(current?.name || '')}" placeholder="e.g. Biology" autofocus></label><label class="field">Icon<input name="icon" maxlength="2" value="${escapeHtml(current?.icon || '📚')}"></label><label class="field">Color<input name="color" type="color" value="${current?.color || '#6651db'}"></label><label class="field full">Health score <span class="field-help">Set this based on how current the subject feels.</span><input name="health" type="number" min="0" max="100" required value="${current?.health ?? 50}"></label><div class="modal-actions field full"><button type="button" class="secondary" data-close>Cancel</button><button class="primary">${current ? 'Save changes' : 'Add subject'}</button></div></form>` : type === 'goal' ? `<div class="modal-head"><h2>${current ? 'Edit study goal' : 'Add study goal'}</h2><button class="close" data-close>×</button></div><form id="goal-form" class="form-grid"><label class="field full">Goal title<input name="title" maxlength="80" required value="${escapeHtml(current?.title || '')}" placeholder="What will you accomplish?" autofocus></label><label class="field">Subject<select name="subjectId" required>${state.subjects.map(s => `<option value="${s.id}" ${s.id === current?.subjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select></label><label class="field">Due date<input name="dueDate" type="date" value="${current?.dueDate || today()}"></label><label class="field">Priority<select name="priority"><option ${current?.priority === 'High' ? 'selected' : ''}>High</option><option ${!current || current?.priority === 'Medium' ? 'selected' : ''}>Medium</option><option ${current?.priority === 'Low' ? 'selected' : ''}>Low</option></select></label><label class="field">Estimated time (min)<input name="estimatedMinutes" type="number" min="1" max="1440" value="${current?.estimatedMinutes || 25}"></label><label class="field full">Status<select name="status"><option ${current?.status === 'Pending' ? 'selected' : ''}>Pending</option><option ${current?.status === 'In progress' ? 'selected' : ''}>In progress</option><option ${current?.done ? 'selected' : ''}>Completed</option></select></label><label class="field full">Description (optional)<input name="description" maxlength="120" value="${escapeHtml(current?.description || '')}" placeholder="A helpful detail"></label><div class="modal-actions field full"><button type="button" class="secondary" data-close>Cancel</button><button class="primary">${current ? 'Save changes' : 'Add goal'}</button></div></form>` : type === 'session' ? `<div class="modal-head"><h2>Log study time</h2><button class="close" data-close>×</button></div><form id="session-form" class="form-grid"><label class="field">Subject<select name="subjectId" required>${state.subjects.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}</select></label><label class="field">Minutes<input name="duration" type="number" min="1" max="1440" value="25" required></label><label class="field">Date<input name="date" type="date" value="${today()}" required></label><label class="field">Note (optional)<input name="note" maxlength="80" placeholder="e.g. Chapter 2 review"></label><div class="modal-actions field full"><button type="button" class="secondary" data-close>Cancel</button><button class="primary">Log session</button></div></form>` : `<div class="modal-head"><h2>Settings</h2><button class="close" data-close>×</button></div><form id="settings-form" class="form-grid"><label class="field full">Your name<input name="name" maxlength="40" required value="${escapeHtml(state.user.name)}"></label><label class="field">Daily focus target (minutes)<input name="target" type="number" min="15" max="960" required value="${state.dailyTarget}"></label><label class="field">Daily Pomodoros<input name="pomodoros" type="number" min="1" max="30" required value="${state.dailyPomodoroTarget || 6}"></label><label class="field full">Daily completed goals<input name="goals" type="number" min="1" max="30" required value="${state.dailyCompletedGoalTarget || 2}"></label><p class="form-note field full">Data stays on this browser. Export sessions from Study history before clearing browser data.</p><div class="modal-actions field full"><button type="button" class="secondary" data-close>Cancel</button><button class="primary">Save settings</button></div></form>`;
+  const body = type === 'subject' ? `<div class="modal-head"><h2>${current ? 'Edit subject' : 'Add subject'}</h2><button class="close" data-close>×</button></div><form id="subject-form" class="form-grid"><label class="field full">Subject name<input name="name" maxlength="40" required value="${escapeHtml(current?.name || '')}" placeholder="e.g. Biology" autofocus></label><label class="field">Icon<input name="icon" maxlength="2" value="${escapeHtml(current?.icon || '📚')}"></label><label class="field">Color<input name="color" type="color" value="${current?.color || '#6651db'}"></label><label class="field full">Health score <span class="field-help">Set this based on how current the subject feels.</span><input name="health" type="number" min="0" max="100" required value="${current?.health ?? 50}"></label><div class="modal-actions field full"><button type="button" class="secondary" data-close>Cancel</button><button class="primary">${current ? 'Save changes' : 'Add subject'}</button></div></form>` : type === 'goal' ? `<div class="modal-head"><h2>${current ? 'Edit study goal' : 'Add study goal'}</h2><button class="close" data-close>×</button></div><form id="goal-form" class="form-grid"><label class="field full">Goal title<input name="title" maxlength="80" required value="${escapeHtml(current?.title || '')}" placeholder="What will you accomplish?" autofocus></label><label class="field">Subject<select name="subjectId" required>${state.subjects.map(s => `<option value="${s.id}" ${s.id === current?.subjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select></label><label class="field">Due date<input name="dueDate" type="date" value="${current?.dueDate || today()}"></label><label class="field">Priority<select name="priority"><option ${current?.priority === 'High' ? 'selected' : ''}>High</option><option ${!current || current?.priority === 'Medium' ? 'selected' : ''}>Medium</option><option ${current?.priority === 'Low' ? 'selected' : ''}>Low</option></select></label><label class="field">Estimated time (min)<input name="estimatedMinutes" type="number" min="1" max="1440" value="${current?.estimatedMinutes || 25}"></label><label class="field full">Status<select name="status"><option ${current?.status === 'Pending' ? 'selected' : ''}>Pending</option><option ${current?.status === 'In progress' ? 'selected' : ''}>In progress</option><option ${current?.done ? 'selected' : ''}>Completed</option></select></label><label class="field full">Description (optional)<input name="description" maxlength="120" value="${escapeHtml(current?.description || '')}" placeholder="A helpful detail"></label><div class="modal-actions field full"><button type="button" class="secondary" data-close>Cancel</button><button class="primary">${current ? 'Save changes' : 'Add goal'}</button></div></form>` : type === 'session' ? `<div class="modal-head"><h2>Log study time</h2><button class="close" data-close>×</button></div><form id="session-form" class="form-grid"><label class="field">Subject<select name="subjectId" required>${state.subjects.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}</select></label><label class="field">Minutes<input name="duration" type="number" min="1" max="1440" value="25" required></label><label class="field">Date<input name="date" type="date" value="${today()}" required></label><label class="field">Note (optional)<input name="note" maxlength="80" placeholder="e.g. Chapter 2 review"></label><div class="modal-actions field full"><button type="button" class="secondary" data-close>Cancel</button><button class="primary">Log session</button></div></form>` : `<div class="modal-head"><h2>Settings</h2><button class="close" data-close>×</button></div><form id="settings-form" class="form-grid"><label class="field full">Your name<input name="name" maxlength="40" required value="${escapeHtml(state.user.name)}"></label><label class="field">Daily focus target (minutes)<input name="target" type="number" min="15" max="960" required value="${state.dailyTarget}"></label><label class="field">Daily Pomodoros<input name="pomodoros" type="number" min="1" max="30" required value="${state.dailyPomodoroTarget || 6}"></label><label class="field full">Daily completed goals<input name="goals" type="number" min="1" max="30" required value="${state.dailyCompletedGoalTarget || 2}"></label><p class="form-note field full">Your data is stored in FocusFlow's database under your account.</p><div class="modal-actions field full"><button type="button" class="secondary" data-close>Cancel</button><button class="primary">Save settings</button></div></form>`;
   document.body.insertAdjacentHTML('beforeend', `<div class="modal"><div class="modal-box">${body}</div></div>`);
   document.querySelectorAll('[data-close]').forEach(el => el.onclick = closeModal);
-  document.querySelector('#subject-form')?.addEventListener('submit', e => { e.preventDefault(); const f = new FormData(e.target), data = { name: f.get('name').trim(), icon: f.get('icon').trim() || '📚', color: f.get('color'), health: Number(f.get('health')) }; if (current) Object.assign(current, data); else state.subjects.push({ id: uid(), ...data }); save(); closeModal(); render(); toast(current ? 'Subject updated' : 'Subject added'); });
-  document.querySelector('#goal-form')?.addEventListener('submit', e => { e.preventDefault(); const f = new FormData(e.target), data = { title: f.get('title').trim(), subjectId: Number(f.get('subjectId')), dueDate: f.get('dueDate'), priority: f.get('priority'), estimatedMinutes: Number(f.get('estimatedMinutes')), status: f.get('status'), description: f.get('description').trim(), done: f.get('status') === 'Completed' }; if (current) Object.assign(current, data); else state.goals.push({ id: uid(), ...data }); save(); closeModal(); render(); toast(current ? 'Goal updated' : 'Goal added'); });
-  document.querySelector('#session-form')?.addEventListener('submit', e => { e.preventDefault(); const f = new FormData(e.target); logSession({ subjectId: Number(f.get('subjectId')), duration: Number(f.get('duration')), date: f.get('date'), note: f.get('note').trim() }); closeModal(); render(); toast('Study session logged'); });
-  document.querySelector('#settings-form')?.addEventListener('submit', e => { e.preventDefault(); const f = new FormData(e.target); state.user.name = f.get('name').trim(); state.dailyTarget = Number(f.get('target')); state.dailyPomodoroTarget = Number(f.get('pomodoros')); state.dailyCompletedGoalTarget = Number(f.get('goals')); save(); closeModal(); render(); toast('Settings saved'); });
+  document.querySelector('#subject-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const data = { name: f.get('name').trim(), icon: f.get('icon').trim() || '📚', color: f.get('color'), health: Number(f.get('health')) };
+    try {
+      const saved = current ? await api('PUT', `/api/subjects/${current.id}`, data) : await api('POST', '/api/subjects', data);
+      if (current) Object.assign(current, saved); else state.subjects.push(saved);
+      closeModal(); render(); toast(current ? 'Subject updated' : 'Subject added');
+    } catch (err) { toast(err.message); }
+  });
+  document.querySelector('#goal-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const data = { subjectId: Number(f.get('subjectId')), title: f.get('title').trim(), dueDate: f.get('dueDate'), priority: f.get('priority'), estimatedMinutes: Number(f.get('estimatedMinutes')), status: f.get('status'), description: f.get('description').trim(), done: f.get('status') === 'Completed' };
+    try {
+      const saved = current ? await api('PUT', `/api/goals/${current.id}`, data) : await api('POST', '/api/goals', data);
+      if (current) Object.assign(current, saved); else state.goals.push(saved);
+      closeModal(); render(); toast(current ? 'Goal updated' : 'Goal added');
+    } catch (err) { toast(err.message); }
+  });
+  document.querySelector('#session-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await logSession({ subjectId: Number(f.get('subjectId')), duration: Number(f.get('duration')), date: f.get('date'), note: f.get('note').trim() });
+      closeModal(); render(); toast('Study session logged');
+    } catch (err) { toast(err.message); }
+  });
+  document.querySelector('#settings-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      const saved = await api('PUT', '/api/settings', { name: f.get('name').trim(), dailyTarget: Number(f.get('target')), dailyPomodoroTarget: Number(f.get('pomodoros')), dailyCompletedGoalTarget: Number(f.get('goals')) });
+      state.user.name = saved.name; state.dailyTarget = saved.dailyTarget; state.dailyPomodoroTarget = saved.dailyPomodoroTarget; state.dailyCompletedGoalTarget = saved.dailyCompletedGoalTarget;
+      closeModal(); render(); toast('Settings saved');
+    } catch (err) { toast(err.message); }
+  });
 }
-function logSession(data) { state.sessions.push({ id: uid(), ...data }); const s = subject(data.subjectId); if (s) s.health = Math.min(100, s.health + 5); save(); }
-function finishTimer() { const completedDuration = Math.ceil(state.timer.duration / 60); logSession({ subjectId: Number(state.timer.subjectId), duration: completedDuration, date: today(), note: 'Pomodoro' }); state.timer = { ...state.timer, remaining: state.timer.duration, running: false }; clearInterval(ticker); render(); toast(`${completedDuration}-minute focus session logged — great job!`); }
+async function logSession(data) {
+  const { session, subject: updatedSubject } = await api('POST', '/api/sessions', data);
+  state.sessions.push(session);
+  const s = subject(updatedSubject.id);
+  if (s) Object.assign(s, updatedSubject);
+}
+async function finishTimer() {
+  const completedDuration = Math.ceil(state.timer.duration / 60);
+  try {
+    await logSession({ subjectId: Number(state.timer.subjectId), duration: completedDuration, date: today(), note: 'Pomodoro' });
+    state.timer = { ...state.timer, remaining: state.timer.duration, running: false };
+    saveTimer();
+    clearInterval(ticker);
+    render();
+    toast(`${completedDuration}-minute focus session logged — great job!`);
+  } catch (err) {
+    state.timer.running = false;
+    clearInterval(ticker);
+    saveTimer();
+    render();
+    toast(err.message);
+  }
+}
 function exportCsv() { const header = 'Date,Subject,Minutes,Note'; const rows = state.sessions.sort((a, b) => b.date.localeCompare(a.date)).map(s => [s.date, subject(s.subjectId)?.name || 'Deleted subject', s.duration, s.note || ''].map(v => `"${String(v).replaceAll('"', '""')}"`).join(',')); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[header, ...rows].join('\n')], { type: 'text/csv' })); a.download = 'focusflow-study-history.csv'; a.click(); URL.revokeObjectURL(a.href); toast('Study history exported'); }
 function bind() {
-  document.querySelectorAll('[data-page]').forEach(el => el.onclick = () => { page = el.dataset.page; render(); });
+  document.querySelectorAll('[data-page]').forEach(el => el.onclick = () => { page = el.dataset.page; authError = ''; render(); });
   document.querySelectorAll('[data-modal]').forEach(el => el.onclick = () => modal(el.dataset.modal));
   document.querySelectorAll('[data-edit-subject]').forEach(el => el.onclick = () => modal('subject', el.dataset.editSubject));
   document.querySelectorAll('[data-edit-goal]').forEach(el => el.onclick = () => modal('goal', el.dataset.editGoal));
-  document.querySelectorAll('[data-toggle-goal]').forEach(el => el.onclick = () => { const goal = state.goals.find(g => g.id === Number(el.dataset.toggleGoal)); goal.done = !goal.done; goal.status = goal.done ? 'Completed' : 'Pending'; save(); render(); toast(goal.done ? 'Goal completed — nice work!' : 'Goal reopened'); });
-  document.querySelectorAll('[data-delete-goal]').forEach(el => el.onclick = () => { state.goals = state.goals.filter(g => g.id !== Number(el.dataset.deleteGoal)); save(); render(); toast('Goal deleted'); });
-  document.querySelectorAll('[data-delete-session]').forEach(el => el.onclick = () => { state.sessions = state.sessions.filter(s => s.id !== Number(el.dataset.deleteSession)); save(); render(); toast('Session deleted'); });
-  document.querySelectorAll('[data-delete-subject]').forEach(el => el.onclick = () => { const id = Number(el.dataset.deleteSubject); if (state.subjects.length === 1) return toast('Keep at least one subject.'); state.subjects = state.subjects.filter(s => s.id !== id); state.goals = state.goals.filter(g => g.subjectId !== id); state.sessions = state.sessions.filter(s => s.subjectId !== id); save(); render(); toast('Subject and its related data removed'); });
+  document.querySelector('#auth-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      if (page === 'login') await api('POST', '/api/auth/login', { email: f.get('email'), password: f.get('password') });
+      else await api('POST', '/api/auth/register', { name: f.get('name'), email: f.get('email'), password: f.get('password') });
+      authError = '';
+      await loadBootstrapAndRender('Welcome to FocusFlow!');
+    } catch (err) { authError = err.message; render(); }
+  });
+  document.querySelector('[data-action="logout"]')?.addEventListener('click', async () => {
+    await api('POST', '/api/auth/logout').catch(() => {});
+    state = { user: null, dailyTarget: 180, dailyPomodoroTarget: 6, dailyCompletedGoalTarget: 2, subjects: [], goals: [], sessions: [], timer: loadTimer() };
+    page = 'landing';
+    render();
+  });
+  document.querySelectorAll('[data-toggle-goal]').forEach(el => el.onclick = async () => {
+    const goal = state.goals.find(g => g.id === Number(el.dataset.toggleGoal));
+    try {
+      const saved = await api('PATCH', `/api/goals/${goal.id}/toggle`);
+      Object.assign(goal, saved);
+      render(); toast(goal.done ? 'Goal completed — nice work!' : 'Goal reopened');
+    } catch (err) { toast(err.message); }
+  });
+  document.querySelectorAll('[data-delete-goal]').forEach(el => el.onclick = async () => {
+    const id = Number(el.dataset.deleteGoal);
+    try {
+      await api('DELETE', `/api/goals/${id}`);
+      state.goals = state.goals.filter(g => g.id !== id);
+      render(); toast('Goal deleted');
+    } catch (err) { toast(err.message); }
+  });
+  document.querySelectorAll('[data-delete-session]').forEach(el => el.onclick = async () => {
+    const id = Number(el.dataset.deleteSession);
+    try {
+      await api('DELETE', `/api/sessions/${id}`);
+      state.sessions = state.sessions.filter(s => s.id !== id);
+      render(); toast('Session deleted');
+    } catch (err) { toast(err.message); }
+  });
+  document.querySelectorAll('[data-delete-subject]').forEach(el => el.onclick = async () => {
+    const id = Number(el.dataset.deleteSubject);
+    if (state.subjects.length === 1) return toast('Keep at least one subject.');
+    try {
+      await api('DELETE', `/api/subjects/${id}`);
+      state.subjects = state.subjects.filter(s => s.id !== id);
+      state.goals = state.goals.filter(g => g.subjectId !== id);
+      state.sessions = state.sessions.filter(s => s.subjectId !== id);
+      render(); toast('Subject and its related data removed');
+    } catch (err) { toast(err.message); }
+  });
   document.querySelector('#history-filter')?.addEventListener('change', updateHistory); document.querySelector('#history-date')?.addEventListener('change', updateHistory);
   document.querySelector('[data-export]')?.addEventListener('click', exportCsv);
-  document.querySelector('#timer-subject')?.addEventListener('change', e => { state.timer.subjectId = Number(e.target.value); save(); });
-  document.querySelectorAll('[data-preset]').forEach(el => el.onclick = () => { const seconds = Number(el.dataset.preset); state.timer = { ...state.timer, duration: seconds, remaining: seconds, running: false }; clearInterval(ticker); save(); render(); });
-  document.querySelectorAll('[data-timer]').forEach(el => el.onclick = () => { const action = el.dataset.timer; if (action === 'start') { state.timer.running = true; clearInterval(ticker); ticker = setInterval(() => { state.timer.remaining--; if (state.timer.remaining <= 0) finishTimer(); else { save(); updateTimerDisplay(); } }, 1000); } if (action === 'pause') { state.timer.running = false; clearInterval(ticker); save(); render(); } if (action === 'reset') { state.timer = { ...state.timer, remaining: state.timer.duration, running: false }; clearInterval(ticker); save(); render(); } if (action === 'complete') finishTimer(); });
+  document.querySelector('#timer-subject')?.addEventListener('change', e => { state.timer.subjectId = Number(e.target.value); saveTimer(); });
+  document.querySelectorAll('[data-preset]').forEach(el => el.onclick = () => { const seconds = Number(el.dataset.preset); state.timer = { ...state.timer, duration: seconds, remaining: seconds, running: false }; clearInterval(ticker); saveTimer(); render(); });
+  document.querySelectorAll('[data-timer]').forEach(el => el.onclick = () => { const action = el.dataset.timer; if (action === 'start') { state.timer.running = true; clearInterval(ticker); ticker = setInterval(() => { state.timer.remaining--; if (state.timer.remaining <= 0) finishTimer(); else { saveTimer(); updateTimerDisplay(); } }, 1000); } if (action === 'pause') { state.timer.running = false; clearInterval(ticker); saveTimer(); render(); } if (action === 'reset') { state.timer = { ...state.timer, remaining: state.timer.duration, running: false }; clearInterval(ticker); saveTimer(); render(); } if (action === 'complete') finishTimer(); });
 }
 function updateHistory() { document.querySelector('#history-list').innerHTML = historyList(document.querySelector('#history-filter').value, document.querySelector('#history-date').value); bind(); }
 render();
+boot();
